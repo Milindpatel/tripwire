@@ -1,0 +1,88 @@
+{
+  "name": "baseline-card-fraud",
+  "review_threshold": 50,
+  "block_threshold": 90,
+  "rules": [
+    {
+      "id": "card_testing",
+      "description": "Many small authorisations on one card across different merchants: classic stolen-card testing.",
+      "when": "distinct(card.id, txn.merchant_id, 10m) >= 4 and txn.amount < 10",
+      "action": "block",
+      "score": 80,
+      "tags": ["card-testing"]
+    },
+    {
+      "id": "card_velocity",
+      "description": "Unusually many attempts on one card in an hour.",
+      "when": "count(card.id, 1h) >= 8",
+      "action": "review",
+      "score": 40,
+      "tags": ["velocity"]
+    },
+    {
+      "id": "new_account_high_value",
+      "description": "Large purchase from a brand-new account.",
+      "when": "account.age_days < 3 and txn.amount >= 500",
+      "action": "score",
+      "score": 35,
+      "tags": ["new-account"]
+    },
+    {
+      "id": "geo_mismatch",
+      "description": "Card-not-present purchase from an IP outside the card's issuing country.",
+      "when": "txn.channel != \"pos\" and ip.country != card.country",
+      "action": "score",
+      "score": 25,
+      "tags": ["geo"]
+    },
+    {
+      "id": "device_account_farm",
+      "description": "One device logging into many accounts in a day.",
+      "when": "distinct(device.id, account.id, 24h) >= 3",
+      "action": "score",
+      "score": 45,
+      "tags": ["ato", "device"]
+    },
+    {
+      "id": "card_spend_spike",
+      "description": "Heavy 24h spend on a young account.",
+      "when": "sum(card.id, 24h) >= 2500 and account.age_days < 30",
+      "action": "review",
+      "score": 40,
+      "tags": ["velocity"]
+    },
+    {
+      "id": "high_risk_mcc",
+      "description": "Crypto, gambling or money-transfer merchants above a small amount.",
+      "when": "txn.mcc in [\"6051\", \"7995\", \"4829\"] and txn.amount > 200",
+      "action": "score",
+      "score": 30,
+      "tags": ["mcc"]
+    },
+    {
+      "id": "disposable_email",
+      "description": "Account registered with a throwaway email provider.",
+      "when": "lower(coalesce(account.email_domain, \"\")) in [\"mailinator.com\", \"guerrillamail.com\", \"10minutemail.com\"]",
+      "action": "score",
+      "score": 30,
+      "tags": ["identity"]
+    },
+    {
+      "id": "internal_payroll_allow",
+      "description": "Allow-list: internal payroll merchant is never blocked.",
+      "when": "txn.merchant_id in [\"m_payroll_internal\"]",
+      "action": "allow",
+      "score": 0,
+      "tags": ["allow-list"]
+    },
+    {
+      "id": "night_new_account",
+      "description": "Trial: large night-time purchases from new accounts (shadow).",
+      "when": "txn.hour >= 1 and txn.hour <= 5 and txn.amount > 300 and account.age_days < 14",
+      "action": "review",
+      "score": 20,
+      "mode": "shadow",
+      "tags": ["trial"]
+    }
+  ]
+}
