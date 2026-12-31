@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tripwire · fraud console</title>
+<style>
+  :root {
+    --bg: #f4f1ea; --panel: #fffdf8; --ink: #1d1b16; --muted: #6f695c; --line: #e2dccd;
+    --block: #b3261e; --review: #b26a00; --allow: #2e6b3a; --accent: #1f4e79;
+    --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { display: flex; align-items: baseline; gap: 16px; padding: 18px 28px 6px; }
+  header h1 { margin: 0; font: 700 22px var(--mono); letter-spacing: -0.5px; }
+  header h1 span { color: var(--block); }
+  header .sub { color: var(--muted); }
+  header .ver { margin-left: auto; font-family: var(--mono); color: var(--muted); }
+  main { display: grid; grid-template-columns: 1.4fr 1fr; gap: 16px; padding: 12px 28px 28px; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; min-width: 0; }
+  section h2 { margin: 0 0 10px; font-size: 12px; text-transform: uppercase; letter-spacing: 1.2px; color: var(--muted); }
+  .kpis { grid-column: 1 / -1; display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; background: none; border: 0; padding: 0; }
+  .kpi { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .kpi b { display: block; font: 600 24px var(--mono); }
+  .kpi small { color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: .8px; color: var(--muted); font-weight: 600; }
+  td.num, th.num { text-align: right; font-family: var(--mono); }
+  tr.row { cursor: pointer; }
+  tr.row:hover { background: #f7f3e8; }
+  .pill { display: inline-block; padding: 1px 8px; border-radius: 99px; font: 600 11px var(--mono); color: #fff; }
+  .pill.block { background: var(--block); } .pill.review { background: var(--review); } .pill.allow { background: var(--allow); }
+  .pill.fraud { background: #5b1a16; } .pill.legit { background: #4f5a4f; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+  .facts { background: #f7f3e8; padding: 8px 10px; border-radius: 6px; font: 12px var(--mono); white-space: pre-wrap; }
+  button { font: inherit; border: 1px solid var(--ink); background: var(--ink); color: var(--panel); border-radius: 6px; padding: 5px 12px; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--ink); }
+  button:disabled { opacity: .4; cursor: default; }
+  textarea { width: 100%; height: 260px; font: 12px var(--mono); border: 1px solid var(--line); border-radius: 6px; padding: 8px; background: #fbf9f3; }
+  .row-actions { display: flex; gap: 8px; margin: 8px 0; flex-wrap: wrap; align-items: center; }
+  .out { font: 12px var(--mono); white-space: pre-wrap; max-height: 300px; overflow: auto; background: #f7f3e8; padding: 8px; border-radius: 6px; }
+  .bar { height: 6px; background: var(--line); border-radius: 3px; overflow: hidden; }
+  .bar i { display: block; height: 100%; background: var(--accent); }
+  .wide { grid-column: 1 / -1; }
+  .muted { color: var(--muted); }
+  @media (max-width: 1000px) { main { grid-template-columns: 1fr; } .kpis { grid-template-columns: repeat(3, 1fr); } }
+</style>
+</head>
+<body>
+<header>
+  <h1>trip<span>wire</span></h1>
+  <div class="sub">real-time fraud decisioning console</div>
+  <div class="ver" id="ver">…</div>
+</header>
+<main>
+  <div class="kpis section" id="kpis"></div>
+
+  <section>
+    <h2>Recent decisions <span class="muted">(click a row for the explanation)</span></h2>
+    <table><thead><tr><th>txn</th><th>action</th><th class="num">score</th><th>rules fired</th><th>label</th></tr></thead>
+      <tbody id="decisions"></tbody></table>
+  </section>
+
+  <section>
+    <h2>Analyst queue</h2>
+    <div class="row-actions">
+      <input id="analyst" value="analyst-1" class="mono" style="padding:5px;border:1px solid var(--line);border-radius:6px">
+      <button id="claim">Claim next case</button>
+    </div>
+    <div id="current"></div>
+    <table><thead><tr><th>case</th><th>txn</th><th class="num">priority</th><th>status</th></tr></thead>
+      <tbody id="cases"></tbody></table>
+  </section>
+
+  <section class="wide">
+    <h2>Rule performance (live, active ruleset)</h2>
+    <table><thead><tr><th>rule</th><th>mode</th><th class="num">hits</th><th class="num">TP</th><th class="num">FP</th><th class="num">precision</th><th style="width:22%">recall</th></tr></thead>
+      <tbody id="rules"></tbody></table>
+  </section>
+
+  <section class="wide">
+    <h2>Ruleset editor · validate → backtest against live traffic → publish</h2>
+    <textarea id="editor" spellcheck="false"></textarea>
+    <div class="row-actions">
+      <button id="validate" class="ghost">Validate</button>
+      <button id="backtest" class="ghost">Backtest vs active</button>
+      <button id="publish">Publish &amp; activate</button>
+      <span id="editorStatus" class="muted"></span>
+    </div>
+    <div class="out" id="editorOut" hidden></div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pct = (x) => x == null ? "–" : (100 * x).toFixed(1) + "%";
+async function api(path, opts = {}) {
+  const r = await fetch(path, { headers: { "content-type": "application/json" }, ...opts });
+  if (r.status === 204) return null;
+  const body = await r.json();
+  if (!r.ok) throw Object.assign(new Error(body.detail || r.statusText), { body });
+  return body;
+}
+const pill = (k) => k ? `<span class="pill ${esc(k)}">${esc(k)}</span>` : "";
+let openRow = null;
+
+function explain(d) {
+  const lines = [...d.reasons.map((r) => "→ " + r)];
+  for (const r of d.rules) lines.push(`${r.id} [${r.action}, +${r.score}]  ` + Object.entries(r.facts).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join("  "));
+  for (const r of d.shadow_rules) lines.push(`(shadow) ${r.id}  ` + Object.entries(r.facts).map(([k, v]) => `${k}=${JSON.stringify(v)}`).join("  "));
+  if (d.errors.length) lines.push("errors: " + JSON.stringify(d.errors));
+  lines.push(`ruleset v${d.ruleset_version} · ${d.latency_ms} ms`);
+  return lines.join("\n");
+}
+
+async function refresh() {
+  try {
+    const [health, decisions, cases, stats] = await Promise.all([
+      api("/healthz"), api("/v1/decisions?limit=25"), api("/v1/cases?limit=12"), api("/v1/stats/rules"),
+    ]);
+    $("ver").textContent = `active ruleset v${health.active_ruleset ?? "–"}`;
+    const t = stats.totals || {};
+    const kpi = (v, l) => `<div class="kpi"><b>${v}</b><small>${l}</small></div>`;
+    $("kpis").innerHTML = [
+      kpi(t.decisions ?? 0, "decisions"), kpi(pct(t.decisions ? t.blocked / t.decisions : null), "block rate"),
+      kpi(pct(t.decisions ? t.reviewed / t.decisions : null), "review rate"), kpi(t.fraud_labeled ?? 0, "fraud labels"),
+      kpi((t.p50_ms ?? 0) + " ms", "p50 latency"), kpi((t.p99_ms ?? 0) + " ms", "p99 latency"),
+    ].join("");
+    $("decisions").innerHTML = decisions.map((d) => `
+      <tr class="row" data-id="${esc(d.txn_id)}"><td class="mono">${esc(d.txn_id)}</td><td>${pill(d.action)}</td>
+      <td class="num">${d.score}</td><td class="mono">${esc(d.rules.map((r) => r.id).join(", "))}</td><td>${pill(d.label)}</td></tr>
+      ${openRow === d.txn_id ? `<tr><td colspan="5"><div class="facts">${esc(explain(d))}</div></td></tr>` : ""}`).join("");
+    $("cases").innerHTML = cases.map((c) => `<tr><td class="mono">#${c.id}</td><td class="mono">${esc(c.txn_id)}</td>
+      <td class="num">${c.priority}</td><td>${esc(c.status)}${c.resolution ? " · " + pill(c.resolution) : ""}${c.assignee ? ` <span class="muted">${esc(c.assignee)}</span>` : ""}</td></tr>`).join("");
+    $("rules").innerHTML = stats.rules.map((r) => `<tr><td class="mono">${esc(r.rule_id)}</td><td>${esc(r.mode)}</td>
+      <td class="num">${r.hits}</td><td class="num">${r.true_positives}</td><td class="num">${r.false_positives}</td>
+      <td class="num">${pct(r.precision)}</td><td><div class="bar"><i style="width:${(r.recall || 0) * 100}%"></i></div>
+      <small class="muted">${pct(r.recall)}</small></td></tr>`).join("");
+  } catch (e) { $("ver").textContent = "error: " + e.message; }
+}
+
+$("decisions").addEventListener("click", (e) => {
+  const tr = e.target.closest("tr.row"); if (!tr) return;
+  openRow = openRow === tr.dataset.id ? null : tr.dataset.id; refresh();
+});
+
+let current = null;
+function renderCurrent() {
+  if (!current) { $("current").innerHTML = ""; return; }
+  $("current").innerHTML = `<div class="facts">case #${current.id} · ${esc(current.txn_id)} · ${pill(current.decision.action)}\n${esc(explain(current.decision))}</div>
+    <div class="row-actions"><button id="rf">Confirm fraud</button><button class="ghost" id="rl">Mark legit</button></div>`;
+  $("rf").onclick = () => resolve("fraud"); $("rl").onclick = () => resolve("legit");
+}
+async function resolve(resolution) {
+  await api(`/v1/cases/${current.id}/resolve`, { method: "POST", body: JSON.stringify({ analyst: $("analyst").value, resolution }) });
+  current = null; renderCurrent(); refresh();
+}
+$("claim").onclick = async () => {
+  current = await api("/v1/cases/claim", { method: "POST", body: JSON.stringify({ analyst: $("analyst").value }) });
+  if (!current) $("current").innerHTML = `<p class="muted">Queue is empty.</p>`; else renderCurrent();
+  refresh();
+};
+
+function editorDef() {
+  try { return JSON.parse($("editor").value); } catch (e) { show("JSON error: " + e.message); return null; }
+}
+function show(text) { $("editorOut").hidden = false; $("editorOut").textContent = text; }
+$("validate").onclick = async () => {
+  const def = editorDef(); if (!def) return;
+  try {
+    const r = await api("/v1/rulesets/validate", { method: "POST", body: JSON.stringify({ definition: def }) });
+    show(r.valid ? "✓ valid\nfeatures: " + r.features.join(", ") : r.errors.map((e) => `[${e.rule_id}] ${e.rendered}`).join("\n\n"));
+  } catch (e) { show(JSON.stringify(e.body || e.message, null, 2)); }
+};
+$("backtest").onclick = async () => {
+  const def = editorDef(); if (!def) return;
+  $("editorStatus").textContent = "replaying traffic…";
+  try {
+    const r = await api("/v1/backtest", { method: "POST", body: JSON.stringify({ definition: def }) });
+    const c = r.candidate, b = r.baseline;
+    const row = (k, f = pct) => `${k.padEnd(22)} ${String(b ? f(b[k]) : "–").padStart(10)}  →  ${String(f(c[k])).padStart(10)}`;
+    show([`replayed ${c.scored} txns (+${r.warmup_transactions} warm-up) · ${r.changed_decisions ?? 0} decisions change`,
+      "                        baseline       candidate",
+      row("block_rate"), row("review_rate"), row("fraud_block_recall"), row("fraud_caught_recall"),
+      row("block_precision"), row("legit_block_rate"), row("fraud_amount_blocked", (x) => "$" + x),
+      "", "transitions: " + JSON.stringify(r.transitions || {})].join("\n"));
+  } catch (e) { show(JSON.stringify(e.body || e.message, null, 2)); }
+  $("editorStatus").textContent = "";
+};
+$("publish").onclick = async () => {
+  const def = editorDef(); if (!def) return;
+  try {
+    const r = await api("/v1/rulesets", { method: "POST", body: JSON.stringify({ definition: def, activate: true, created_by: $("analyst").value }) });
+    show(`published and activated ruleset v${r.version}`); refresh();
+  } catch (e) { show(JSON.stringify(e.body || e.message, null, 2)); }
+};
+
+(async () => {
+  const health = await api("/healthz");
+  if (health.active_ruleset) {
+    const rs = await api(`/v1/rulesets/${health.active_ruleset}`);
+    $("editor").value = JSON.stringify(rs.definition, null, 2);
+  }
+  refresh(); setInterval(refresh, 3000);
+})();
+</script>
+</body>
+</html>
