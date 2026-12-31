@@ -1,0 +1,34 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: tripwire
+    ports: ["5432:5432"]
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: .
+    env_file: .env.example
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/tripwire
+    ports: ["8000:8000"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  # one-shot: generate ~1.2k labelled transactions so the dashboard has data
+  simulator:
+    build: .
+    profiles: ["demo"]
+    command: ["tripwire-simulate", "--url", "http://api:8000", "--users", "200", "--hours", "6"]
+    depends_on:
+      api:
+        condition: service_healthy
+
+volumes:
+  pgdata:
